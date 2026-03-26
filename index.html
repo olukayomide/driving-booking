@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Driving Lesson Booking</title>
+
+<style>
+body { font-family: Arial; background:#f5f5f5; padding:20px; }
+.container { max-width:600px; margin:auto; background:white; padding:20px; border-radius:10px; }
+select, input, button { width:100%; padding:10px; margin-top:10px; }
+.slot, .booking { background:#e3f2fd; padding:10px; margin-top:10px; border-radius:6px; }
+.error { color:red; }
+.total { font-weight:bold; margin-top:10px; }
+.cancel-btn { background:red; color:white; margin-top:5px; }
+</style>
+</head>
+
+<body>
+
+<div class="container">
+<h2>Driving Lesson Booking</h2>
+
+<input type="text" id="name" placeholder="Student Name">
+
+<select id="date"></select>
+<select id="time"></select>
+
+<button onclick="addSlot()">Add Slot</button>
+
+<div id="selectedSlots"></div>
+
+<div class="total" id="totalCost">Total: £0</div>
+
+<button onclick="sendWhatsApp()">Confirm Booking</button>
+
+<div class="error" id="error"></div>
+
+<h3>My Bookings</h3>
+<div id="bookings"></div>
+
+</div>
+
+<script>
+const PHONE_NUMBER = "447383422248";
+
+// 👉 SET ADMIN MODE (true = instructor view)
+const IS_ADMIN = false;
+
+const TIMES = ["09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00"];
+const PRICE_NORMAL = 40;
+const PRICE_DISCOUNT = 35;
+
+let bookings = JSON.parse(localStorage.getItem('bookings')) || [];
+let selectedSlots = [];
+
+// Dates
+function loadDates() {
+  const dateSelect = document.getElementById('date');
+  for (let i=0;i<14;i++) {
+    let d = new Date();
+    d.setDate(d.getDate()+i);
+    let dateStr = d.toISOString().split('T')[0];
+
+    let option = document.createElement('option');
+    option.value = dateStr;
+    option.textContent = dateStr;
+
+    dateSelect.appendChild(option);
+  }
+}
+
+// Times
+function loadTimes() {
+  const timeSelect = document.getElementById('time');
+  TIMES.forEach(t=>{
+    let option = document.createElement('option');
+    option.value = t;
+    option.textContent = t;
+    timeSelect.appendChild(option);
+  });
+}
+
+// Check slot
+function isSlotTaken(date,time) {
+  return bookings.some(b=>b.date===date && b.time===time);
+}
+
+// Add slot
+function addSlot() {
+  const date = document.getElementById('date').value;
+  const time = document.getElementById('time').value;
+  const error = document.getElementById('error');
+
+  error.textContent='';
+
+  if (isSlotTaken(date,time)) {
+    error.textContent = "Already booked";
+    return;
+  }
+
+  selectedSlots.push({date,time});
+  renderSelected();
+}
+
+// Render selected
+function renderSelected() {
+  const container = document.getElementById('selectedSlots');
+  container.innerHTML='';
+
+  selectedSlots.forEach((s,i)=>{
+    const div = document.createElement('div');
+    div.className='slot';
+    div.innerHTML = `${s.date} ${s.time}
+    <button onclick="removeSlot(${i})">Remove</button>`;
+    container.appendChild(div);
+  });
+
+  calculateTotal();
+}
+
+// Remove slot
+function removeSlot(i){
+  selectedSlots.splice(i,1);
+  renderSelected();
+}
+
+// Price
+function calculateTotal(){
+  let hours = selectedSlots.length;
+  let rate = hours > 5 ? PRICE_DISCOUNT : PRICE_NORMAL;
+  let total = hours * rate;
+
+  document.getElementById('totalCost').textContent =
+    `Total: £${total} (${hours} hrs @ £${rate}/hr)`;
+}
+
+// Save booking
+function sendWhatsApp(){
+  const name = document.getElementById('name').value.trim();
+  const error = document.getElementById('error');
+
+  error.textContent='';
+
+  if (!name || selectedSlots.length===0){
+    error.textContent = "Fill all fields";
+    return;
+  }
+
+  let hours = selectedSlots.length;
+  let rate = hours > 5 ? PRICE_DISCOUNT : PRICE_NORMAL;
+  let total = hours * rate;
+
+  let message = `🚗 Booking
+Name: ${name}
+
+`;
+
+  selectedSlots.forEach(s=>{
+    bookings.push({name, date:s.date, time:s.time});
+    message += `- ${s.date} ${s.time}\n`;
+  });
+
+  message += `
+Total: £${total}
+
+Please transfer payment to confirm.`;
+
+  localStorage.setItem('bookings', JSON.stringify(bookings));
+  renderBookings();
+
+  window.open(`https://wa.me/${PHONE_NUMBER}?text=${encodeURIComponent(message)}`);
+
+  selectedSlots=[];
+  renderSelected();
+  document.getElementById('name').value='';
+}
+
+// Check 24hr rule
+function canCancel(date,time){
+  const lessonDate = new Date(`${date}T${time}`);
+  const now = new Date();
+
+  const diff = (lessonDate - now) / (1000 * 60 * 60);
+
+  return diff >= 24;
+}
+
+// Cancel booking
+function cancelBooking(index){
+  const booking = bookings[index];
+
+  if (!IS_ADMIN && !canCancel(booking.date, booking.time)){
+    alert("Cannot cancel within 24 hours");
+    return;
+  }
+
+  const confirmCancel = confirm("Cancel this booking?");
+  if (!confirmCancel) return;
+
+  // WhatsApp message
+  let msg = `❌ Cancellation Request
+Name: ${booking.name}
+${booking.date} ${booking.time}`;
+
+  window.open(`https://wa.me/${PHONE_NUMBER}?text=${encodeURIComponent(msg)}`);
+
+  bookings.splice(index,1);
+  localStorage.setItem('bookings', JSON.stringify(bookings));
+  renderBookings();
+}
+
+// Render bookings
+function renderBookings(){
+  const container = document.getElementById('bookings');
+  container.innerHTML='';
+
+  bookings.forEach((b,i)=>{
+    const div = document.createElement('div');
+    div.className='booking';
+
+    let cancelBtn = `<button class="cancel-btn" onclick="cancelBooking(${i})">Cancel</button>`;
+
+    div.innerHTML = `
+      <strong>${b.name}</strong><br>
+      ${b.date} ${b.time}
+      ${cancelBtn}
+    `;
+
+    container.appendChild(div);
+  });
+}
+
+// INIT
+loadDates();
+loadTimes();
+renderBookings();
+
+</script>
+
+</body>
+</html>
