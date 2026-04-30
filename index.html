@@ -25,6 +25,12 @@ select, input, button { width:100%; padding:10px; margin-top:10px; }
 <select id="date"></select>
 <select id="time"></select>
 
+<!-- NEW: Duration selector -->
+<select id="duration">
+  <option value="1">1 Hour</option>
+  <option value="2">2 Hours</option>
+</select>
+
 <button onclick="addSlot()">Add Slot</button>
 
 <div id="selectedSlots"></div>
@@ -42,18 +48,17 @@ select, input, button { width:100%; padding:10px; margin-top:10px; }
 
 <script>
 const PHONE_NUMBER = "447383422248";
-
-// 👉 SET ADMIN MODE (true = instructor view)
 const IS_ADMIN = false;
 
 const TIMES = ["09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00"];
+
 const PRICE_NORMAL = 40;
 const PRICE_DISCOUNT = 35;
 
 let bookings = JSON.parse(localStorage.getItem('bookings')) || [];
 let selectedSlots = [];
 
-// Dates
+// Load dates
 function loadDates() {
   const dateSelect = document.getElementById('date');
   for (let i=0;i<14;i++) {
@@ -69,7 +74,7 @@ function loadDates() {
   }
 }
 
-// Times
+// Load times
 function loadTimes() {
   const timeSelect = document.getElementById('time');
   TIMES.forEach(t=>{
@@ -80,38 +85,55 @@ function loadTimes() {
   });
 }
 
-// Check slot
+// Check slot taken
 function isSlotTaken(date,time) {
   return bookings.some(b=>b.date===date && b.time===time);
 }
 
-// Add slot
+// Add slot (UPDATED for 2-hour support)
 function addSlot() {
   const date = document.getElementById('date').value;
   const time = document.getElementById('time').value;
+  const duration = parseInt(document.getElementById('duration').value);
   const error = document.getElementById('error');
 
-  error.textContent='';
+  error.textContent = '';
 
-  if (isSlotTaken(date,time)) {
-    error.textContent = "Already booked";
-    return;
+  const startIndex = TIMES.indexOf(time);
+
+  for (let i = 0; i < duration; i++) {
+    const nextTime = TIMES[startIndex + i];
+
+    if (!nextTime) {
+      error.textContent = "Not enough consecutive slots available";
+      return;
+    }
+
+    if (isSlotTaken(date, nextTime)) {
+      error.textContent = `Slot already booked at ${nextTime}`;
+      return;
+    }
   }
 
-  selectedSlots.push({date,time});
+  for (let i = 0; i < duration; i++) {
+    selectedSlots.push({date, time: TIMES[startIndex + i]});
+  }
+
   renderSelected();
 }
 
-// Render selected
+// Render selected slots
 function renderSelected() {
   const container = document.getElementById('selectedSlots');
-  container.innerHTML='';
+  container.innerHTML = '';
 
   selectedSlots.forEach((s,i)=>{
     const div = document.createElement('div');
     div.className='slot';
+
     div.innerHTML = `${s.date} ${s.time}
     <button onclick="removeSlot(${i})">Remove</button>`;
+
     container.appendChild(div);
   });
 
@@ -124,7 +146,7 @@ function removeSlot(i){
   renderSelected();
 }
 
-// Price
+// Calculate price
 function calculateTotal(){
   let hours = selectedSlots.length;
   let rate = hours > 5 ? PRICE_DISCOUNT : PRICE_NORMAL;
@@ -134,7 +156,7 @@ function calculateTotal(){
     `Total: £${total} (${hours} hrs @ £${rate}/hr)`;
 }
 
-// Save booking
+// Confirm booking
 function sendWhatsApp(){
   const name = document.getElementById('name').value.trim();
   const error = document.getElementById('error');
@@ -150,20 +172,14 @@ function sendWhatsApp(){
   let rate = hours > 5 ? PRICE_DISCOUNT : PRICE_NORMAL;
   let total = hours * rate;
 
-  let message = `🚗 Booking
-Name: ${name}
-
-`;
+  let message = `🚗 Booking\nName: ${name}\n\n`;
 
   selectedSlots.forEach(s=>{
     bookings.push({name, date:s.date, time:s.time});
     message += `- ${s.date} ${s.time}\n`;
   });
 
-  message += `
-Total: £${total}
-
-Please transfer payment to confirm.`;
+  message += `\nTotal: £${total}\n\nPlease transfer payment to confirm.`;
 
   localStorage.setItem('bookings', JSON.stringify(bookings));
   renderBookings();
@@ -175,13 +191,11 @@ Please transfer payment to confirm.`;
   document.getElementById('name').value='';
 }
 
-// Check 24hr rule
+// Cancellation rule
 function canCancel(date,time){
   const lessonDate = new Date(`${date}T${time}`);
   const now = new Date();
-
   const diff = (lessonDate - now) / (1000 * 60 * 60);
-
   return diff >= 24;
 }
 
@@ -194,13 +208,7 @@ function cancelBooking(index){
     return;
   }
 
-  const confirmCancel = confirm("Cancel this booking?");
-  if (!confirmCancel) return;
-
-  // WhatsApp message
-  let msg = `❌ Cancellation Request
-Name: ${booking.name}
-${booking.date} ${booking.time}`;
+  let msg = `❌ Cancellation Request\nName: ${booking.name}\n${booking.date} ${booking.time}`;
 
   window.open(`https://wa.me/${PHONE_NUMBER}?text=${encodeURIComponent(msg)}`);
 
@@ -218,12 +226,10 @@ function renderBookings(){
     const div = document.createElement('div');
     div.className='booking';
 
-    let cancelBtn = `<button class="cancel-btn" onclick="cancelBooking(${i})">Cancel</button>`;
-
     div.innerHTML = `
       <strong>${b.name}</strong><br>
       ${b.date} ${b.time}
-      ${cancelBtn}
+      <button class="cancel-btn" onclick="cancelBooking(${i})">Cancel</button>
     `;
 
     container.appendChild(div);
